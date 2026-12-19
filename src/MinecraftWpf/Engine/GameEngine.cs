@@ -26,6 +26,7 @@ public class GameEngine : IDisposable
     private readonly CameraController _camera;
     private readonly NpcManager _npcManager = new();
     private readonly WorldBuilder _world = new();
+    private readonly PlayerArmsController _arms = new();
 
     private TimeSpan _lastFrame;
 
@@ -114,6 +115,8 @@ public class GameEngine : IDisposable
 
         _npcManager.CreateInitialNpcs(_viewport);
 
+        _viewport.Children.Add(_arms.Visual);
+
         _camera.Update(_viewport);
     }
 
@@ -135,6 +138,22 @@ public class GameEngine : IDisposable
         _npcManager.Update(dt);
 
         _camera.Update(_viewport);
+
+        if (_viewport.Camera is PerspectiveCamera camera)
+        {
+            bool isMoving =
+                _keys.Contains(Key.Up) ||
+                _keys.Contains(Key.Down) ||
+                _keys.Contains(Key.Left) ||
+                _keys.Contains(Key.Right);
+
+            _arms.Update(
+                dt,
+                isMoving,
+                _player.IsGrounded,
+                _player.VerticalVelocity,
+                camera);
+        }
 
         _status(
             $"Position : {_player.Position.X:0.0}, " +
