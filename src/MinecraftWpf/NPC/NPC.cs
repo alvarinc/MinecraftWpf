@@ -12,7 +12,16 @@ public class Npc
     private readonly AxisAngleRotation3D _yawRotation;
     private readonly Random _random;
 
+    // Rotations des membres
+    private readonly AxisAngleRotation3D _leftArmRotation;
+    private readonly AxisAngleRotation3D _rightArmRotation;
+    private readonly AxisAngleRotation3D _leftLegRotation;
+    private readonly AxisAngleRotation3D _rightLegRotation;
+
     private double _stateTime;
+    private double _walkTime;
+    private double _walkBlend;
+
     private Vector3D _direction;
 
     public Point3D Position { get; private set; }
@@ -55,31 +64,57 @@ public class Npc
                 0.07,
                 Colors.Black));
 
-        // Jambes
-        model.Children.Add(
-            BlockFactory.CreateCube(
-                new Point3D(-0.17, 0.35, 0),
-                0.25,
-                Colors.DarkBlue));
+        // Rotations initiales des membres
+        _leftArmRotation = new AxisAngleRotation3D(
+            new Vector3D(1, 0, 0), 0);
 
-        model.Children.Add(
-            BlockFactory.CreateCube(
-                new Point3D(0.17, 0.35, 0),
-                0.25,
-                Colors.DarkBlue));
+        _rightArmRotation = new AxisAngleRotation3D(
+            new Vector3D(1, 0, 0), 0);
 
+        _leftLegRotation = new AxisAngleRotation3D(
+            new Vector3D(1, 0, 0), 0);
+
+        _rightLegRotation = new AxisAngleRotation3D(
+            new Vector3D(1, 0, 0), 0);
+
+        // Bras articulés
+        model.Children.Add(CreateLimb(
+            -0.42, 1.35, 0,
+            0.25, 0.65, 0.25,
+            Colors.SaddleBrown,
+            _leftArmRotation));
+
+        model.Children.Add(CreateLimb(
+            0.42, 1.35, 0,
+            0.25, 0.65, 0.25,
+            Colors.SaddleBrown,
+            _rightArmRotation));
+
+        // Jambes articulées
+        model.Children.Add(CreateLimb(
+            -0.17, 0.70, 0,
+            0.25, 0.70, 0.25,
+            Colors.DarkBlue,
+            _leftLegRotation));
+
+        model.Children.Add(CreateLimb(
+            0.17, 0.70, 0,
+            0.25, 0.70, 0.25,
+            Colors.DarkBlue,
+            _rightLegRotation));
+
+        // Orientation du PNJ
         _yawRotation = new AxisAngleRotation3D(
             new Vector3D(0, 1, 0), 0);
 
-        RotateTransform3D rotation =
-            new(_yawRotation);
+        Transform3DGroup transforms = new();
+
+        transforms.Children.Add(
+            new RotateTransform3D(_yawRotation));
 
         _translation = new TranslateTransform3D(
             start.X, start.Y, start.Z);
 
-        Transform3DGroup transforms = new();
-
-        transforms.Children.Add(rotation);
         transforms.Children.Add(_translation);
 
         _root = new ModelVisual3D
@@ -89,11 +124,47 @@ public class Npc
         };
     }
 
+    private static GeometryModel3D CreateLimb(
+        double x,
+        double pivotY,
+        double z,
+        double width,
+        double height,
+        double depth,
+        Color color,
+        AxisAngleRotation3D rotation)
+    {
+        var limb = BlockFactory.CreateCube(
+            new Point3D(0, -0.5, 0),
+            1,
+            color);
+
+        Transform3DGroup transforms = new();
+
+        // Dimensions du membre
+        transforms.Children.Add(
+            new ScaleTransform3D(
+                width, height, depth));
+
+        // Rotation autour de l'épaule ou de la hanche
+        transforms.Children.Add(
+            new RotateTransform3D(rotation));
+
+        // Position du point d'articulation
+        transforms.Children.Add(
+            new TranslateTransform3D(
+                x, pivotY, z));
+
+        limb.Transform = transforms;
+
+        return limb;
+    }
+
     public void Update(double dt)
     {
         _stateTime += dt;
 
-        // Changement périodique de comportement
+        // Choix d'une nouvelle direction
         if (_stateTime > 3 + _random.NextDouble() * 3)
         {
             _stateTime = 0;
@@ -104,14 +175,16 @@ public class Npc
                 _direction = RandomDirection();
         }
 
-        if (_direction.Length > 0)
+        bool isMoving = _direction.Length > 0.001;
+
+        if (isMoving)
         {
             Position = new Point3D(
                 Position.X + _direction.X * 1.15 * dt,
                 Position.Y,
                 Position.Z + _direction.Z * 1.15 * dt);
 
-            // Limites de déplacement
+            // Limites du terrain
             if (Math.Abs(Position.X) > 9 ||
                 Math.Abs(Position.Z) > 9)
             {
@@ -127,6 +200,36 @@ public class Npc
                     _direction.Z) * 180 / Math.PI;
         }
 
+        // Transition progressive entre marche et repos
+        double targetBlend = isMoving ? 1 : 0;
+
+        _walkBlend +=
+            (targetBlend - _walkBlend) *
+            Math.Min(1, dt * 6);
+
+        if (_walkBlend > 0.001)
+        {
+            _walkTime += dt * 7;
+
+            double swing =
+                Math.Sin(_walkTime) * 30 * _walkBlend;
+
+            // Les bras et les jambes bougent en opposition
+            _leftArmRotation.Angle = swing;
+            _rightArmRotation.Angle = -swing;
+
+            _leftLegRotation.Angle = -swing;
+            _rightLegRotation.Angle = swing;
+        }
+        else
+        {
+            _leftArmRotation.Angle = 0;
+            _rightArmRotation.Angle = 0;
+            _leftLegRotation.Angle = 0;
+            _rightLegRotation.Angle = 0;
+        }
+
+        // Actualisation de la position
         _translation.OffsetX = Position.X;
         _translation.OffsetY = Position.Y;
         _translation.OffsetZ = Position.Z;
