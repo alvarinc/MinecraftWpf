@@ -17,4 +17,4 @@ Please provide the complete project using .NET 10, WPF, and C#, starting with an
 
 Playable MVP
 
-![InGame screen](docs/sample-01.png)
+![InGame screen](docs/sample-02.png)
