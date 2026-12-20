@@ -113,6 +113,8 @@ public class GameEngine : IDisposable
 
         _world.Build(_viewport);
 
+        _npcManager.SetObstacles(_world.Obstacles.Select(o => new NpcObstacle(o.X, o.Z)));
+
         _npcManager.CreateInitialNpcs(_viewport);
 
         _viewport.Children.Add(_arms.Visual);
@@ -135,7 +137,7 @@ public class GameEngine : IDisposable
 
         _physics.Update(_player, dt);
 
-        _npcManager.Update(dt);
+        _npcManager.Update(dt, _player.Position);
 
         _camera.Update(_viewport);
 

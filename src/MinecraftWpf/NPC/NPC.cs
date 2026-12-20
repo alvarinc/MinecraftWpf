@@ -22,6 +22,15 @@ public class Npc
     private double _walkTime;
     private double _walkBlend;
 
+    private double _pauseTime;
+    private double _decisionTime;
+    private bool _isObservingPlayer;
+
+    private const double MoveSpeed = 1.15;
+    private const double AvoidanceDistance = 1.15;
+    private const double NpcSeparation = 0.85;
+    private const double NpcRadius = 0.32;
+
     private Vector3D _direction;
 
     public Point3D Position { get; private set; }
@@ -54,13 +63,13 @@ public class Npc
         // Yeux
         model.Children.Add(
             BlockFactory.CreateCube(
-                new Point3D(-0.18, 1.78, -0.30),
+                new Point3D(-0.18, 1.78, 0.31),
                 0.07,
                 Colors.Black));
 
         model.Children.Add(
             BlockFactory.CreateCube(
-                new Point3D(0.18, 1.78, -0.30),
+                new Point3D(0.18, 1.78, 0.31),
                 0.07,
                 Colors.Black));
 
@@ -160,48 +169,82 @@ public class Npc
         return limb;
     }
 
-    public void Update(double dt)
+
+    public void Update(
+        double dt,
+        IReadOnlyList<Npc> others,
+        IReadOnlyList<NpcObstacle> obstacles,
+        Point3D playerPosition)
     {
         _stateTime += dt;
+        _decisionTime -= dt;
 
-        // Choix d'une nouvelle direction
-        if (_stateTime > 3 + _random.NextDouble() * 3)
+        double dx = playerPosition.X - Position.X;
+        double dz = playerPosition.Z - Position.Z;
+
+        double playerDistance = Math.Sqrt(dx * dx + dz * dz);
+
+        // Observer le joueur lorsqu'il est proche
+        if (playerDistance < 3.5)
         {
-            _stateTime = 0;
+            _isObservingPlayer = true;
 
-            if (_random.NextDouble() < 0.35)
-                _direction = new Vector3D(0, 0, 0);
-            else
-                _direction = RandomDirection();
-        }
-
-        bool isMoving = _direction.Length > 0.001;
-
-        if (isMoving)
-        {
-            Position = new Point3D(
-                Position.X + _direction.X * 1.15 * dt,
-                Position.Y,
-                Position.Z + _direction.Z * 1.15 * dt);
-
-            // Limites du terrain
-            if (Math.Abs(Position.X) > 9 ||
-                Math.Abs(Position.Z) > 9)
-            {
-                _direction = new Vector3D(
-                    -Position.X, 0, -Position.Z);
-
-                _direction.Normalize();
-            }
+            _direction = new Vector3D(0, 0, 0);
 
             _yawRotation.Angle =
-                Math.Atan2(
-                    _direction.X,
-                    _direction.Z) * 180 / Math.PI;
+                Math.Atan2(dx, dz) * 180 / Math.PI;
+        }
+        else
+        {
+            _isObservingPlayer = false;
         }
 
-        // Transition progressive entre marche et repos
-        double targetBlend = isMoving ? 1 : 0;
+        // Décision autonome : marcher ou faire une pause
+        if (!_isObservingPlayer && _decisionTime <= 0)
+        {
+            _decisionTime = 2.5 + _random.NextDouble() * 3;
+
+            if (_random.NextDouble() < 0.25)
+            {
+                _direction = new Vector3D(0, 0, 0);
+            }
+            else
+            {
+                _direction = RandomDirection();
+            }
+        }
+
+        if (!_isObservingPlayer && _direction.Length > 0.001)
+        {
+            Vector3D direction = FindSafeDirection(
+                others,
+                obstacles);
+
+            if (direction.Length > 0.001)
+            {
+                _direction = direction;
+
+                Position = new Point3D(
+                    Position.X + direction.X * MoveSpeed * dt,
+                    Position.Y,
+                    Position.Z + direction.Z * MoveSpeed * dt);
+
+                _yawRotation.Angle =
+                    Math.Atan2(direction.X, direction.Z)
+                    * 180 / Math.PI;
+            }
+            else
+            {
+                _direction = new Vector3D(0, 0, 0);
+                _decisionTime = 0;
+            }
+        }
+
+        // Animation progressive
+        bool moving = !_isObservingPlayer &&
+                      _direction.Length > 0.001;
+
+        double targetBlend = moving ? 1 : 0;
 
         _walkBlend +=
             (targetBlend - _walkBlend) *
@@ -214,7 +257,6 @@ public class Npc
             double swing =
                 Math.Sin(_walkTime) * 30 * _walkBlend;
 
-            // Les bras et les jambes bougent en opposition
             _leftArmRotation.Angle = swing;
             _rightArmRotation.Angle = -swing;
 
@@ -225,15 +267,123 @@ public class Npc
         {
             _leftArmRotation.Angle = 0;
             _rightArmRotation.Angle = 0;
+
             _leftLegRotation.Angle = 0;
             _rightLegRotation.Angle = 0;
         }
 
-        // Actualisation de la position
         _translation.OffsetX = Position.X;
         _translation.OffsetY = Position.Y;
         _translation.OffsetZ = Position.Z;
     }
+
+
+    private Vector3D FindSafeDirection(
+        IReadOnlyList<Npc> others,
+        IReadOnlyList<NpcObstacle> obstacles)
+    {
+        double currentAngle = Math.Atan2(
+            _direction.X,
+            _direction.Z);
+
+        double[] angleOffsets =
+        {
+        0,
+        0.52, -0.52,
+        1.05, -1.05,
+        1.57, -1.57,
+        2.10, -2.10,
+        Math.PI
+    };
+
+        double bestScore = double.MaxValue;
+        Vector3D bestDirection = new(0, 0, 0);
+
+        const double lookAhead = 1.15;
+
+        foreach (double offset in angleOffsets)
+        {
+            double angle = currentAngle + offset;
+
+            Vector3D candidate = new(
+                Math.Sin(angle),
+                0,
+                Math.Cos(angle));
+
+            double nextX =
+                Position.X + candidate.X * lookAhead;
+
+            double nextZ =
+                Position.Z + candidate.Z * lookAhead;
+
+            // Limites du monde
+            if (Math.Abs(nextX) > 9 ||
+                Math.Abs(nextZ) > 9)
+                continue;
+
+            bool blocked = false;
+
+            // Vérification des blocs
+            foreach (var obstacle in obstacles)
+            {
+                double nearestX = Math.Clamp(
+                    nextX,
+                    obstacle.X - obstacle.HalfWidth,
+                    obstacle.X + obstacle.HalfWidth);
+
+                double nearestZ = Math.Clamp(
+                    nextZ,
+                    obstacle.Z - obstacle.HalfDepth,
+                    obstacle.Z + obstacle.HalfDepth);
+
+                double ox = nextX - nearestX;
+                double oz = nextZ - nearestZ;
+
+                if (ox * ox + oz * oz <
+                    NpcRadius * NpcRadius)
+                {
+                    blocked = true;
+                    break;
+                }
+            }
+
+            if (blocked)
+                continue;
+
+            // Vérification des autres PNJ
+            foreach (Npc other in others)
+            {
+                if (ReferenceEquals(other, this))
+                    continue;
+
+                double nx = nextX - other.Position.X;
+                double nz = nextZ - other.Position.Z;
+
+                if (nx * nx + nz * nz <
+                    NpcSeparation * NpcSeparation)
+                {
+                    blocked = true;
+                    break;
+                }
+            }
+
+            if (blocked)
+                continue;
+
+            // Privilégier la direction la moins déviée
+            double score = Math.Abs(offset);
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestDirection = candidate;
+            }
+        }
+
+        return bestDirection;
+    }
+
+
 
     private Vector3D RandomDirection()
     {

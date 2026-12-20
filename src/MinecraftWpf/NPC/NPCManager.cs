@@ -8,6 +8,8 @@ public class NpcManager
 {
     private readonly List<Npc> _npcs = new();
 
+    private readonly List<NpcObstacle> _obstacles = new();
+
     public void CreateInitialNpcs(Viewport3D viewport)
     {
         Random random = new(17);
@@ -31,9 +33,28 @@ public class NpcManager
         }
     }
 
-    public void Update(double dt)
+    public void SetObstacles(
+    IEnumerable<NpcObstacle> obstacles)
     {
-        foreach (Npc npc in _npcs)
-            npc.Update(dt);
+        _obstacles.Clear();
+        _obstacles.AddRange(obstacles);
+    }
+
+    public void Update(
+        double dt,
+        Point3D playerPosition)
+    {
+        // Copie pour éviter que les positions changent
+        // pendant l'énumération.
+        Npc[] snapshot = _npcs.ToArray();
+
+        foreach (Npc npc in snapshot)
+        {
+            npc.Update(
+                dt,
+                snapshot,
+                _obstacles,
+                playerPosition);
+        }
     }
 }
